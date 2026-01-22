@@ -1,0 +1,247 @@
+---
+title: "European Style Up-and-out Put Option"
+author: "Tsoi Kwan Ma - 476914"
+date: "2026-01-22"
+output: 
+  html_document:
+    toc: true
+    toc_float:
+      toc_collapsed: true
+    toc_depth: 5
+    number_sections: false
+    theme: readable
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+setwd("/Users/matsoikwan/Library/Mobile Documents/com~apple~CloudDocs/University of Warsaw/Applied Finance/AF-RCPP-HW")
+```
+
+# Objective
+
+The objective of this project is to price a European style up-and-out put option using Monte Carlo approximation implemented in C++ and exposed to R via an Rcpp package. The project aims to calculate the theoretical price of the option for given market parameters and to analyze how the option price depends on two key factors: the volatility of the underlying asset and the time to maturity of the option. Additionally, the project demonstrates how the presence of a barrier affects the option value compared to a standard European put option with the given market parameters.
+
+# Assumptions
+
+There are several assumptions for European style up-and-out put option. In underlying price dynamics the asset price varies continuously over time with constant volatility and risk-free interest rate. There is no consideration of transaction costs, taxes and liquidity constraints. The risk-free interest rate and volatility are assumed to be constant over till the expiry of the option. Short selling is also allowed. On the other hand, since the option is European style, which means that it can only be exercised at maturity. The option includes an up-and-out barrier which is active from the pricing date until expiration. When the underlying price reaches or exceeds the barrier level at any time, the option is immediately knocked out and becomes worthless. It is also crucial to note that for a plain European put, price almost always increases with volatility because bigger uncertainty increases the chance of finishing deep in-the-money.
+
+For the Monte Carlo settings, each price path is discretized into a fixed number of time steps (nInt) which allows monitoring whether the barrier is reached during the option's lifetime. A large number of simulated paths (nReps) is used to reduce statistical error and ensure stable estimates. In this project, each analysis is conducted for the following parameter values:
+
+- price of the underyling at the moment of option pricing (spot price): S0 = 105
+- strike price: K = 110
+- annualized volatility rate: σ = 0.21
+- annualized risk-free rate: r = 0.05
+- time to maturity: t = 0.75
+
+The barrier level is chosen at different distances from the spot price, which are 130 and 115 respectively, in order to examine its impact on the option value. A fixed number of time steps (nInt = 252) is used to model the evolution of the underlying price and a large number of simulated paths (nReps = 200000) is applied to ensure stable results.
+
+# Analysis
+
+## Necessary Libraries
+
+Necessary libraries are loaded fro the project. A Rcpp package called optionPricer was built and loaded in advanced for calculation using Monte Carlo for up-and-out put option. The function can be called out by using "getUpandOutEuropeanPutPrice(nInt, strike, spot, vol, r, expiry, barrier, nReps)". The variables can be defined, decided and put by the user. Additional function is used for reproducibility of the results.
+
+```{r, message = FALSE, warning = FALSE}
+# remove.packages("optionPricer")
+# detach("package:optionPricer", unload = TRUE) # if it still is in memory
+
+# install.packages("optionPricer_0.1.0.tar.gz",
+#                  type = "source",
+#                  repos = NULL)
+
+# function:
+# getUpandOutEuropeanPutPrice(nInt, strike, spot, vol, r, expiry, barrier, nReps)
+
+library(tidyverse)
+library(optionPricer)
+set.seed(123)  # for reproducibility
+```
+
+## Theoretical Price and Distribution of Estimates
+
+```{r}
+theoretical_price <- getUpandOutEuropeanPutPrice(252, 110, 105, 0.21, 0.05, 0.75, 130, 200000)
+theoretical_price
+```
+
+From the result above (theoretical_price), using Monte Carlo approximation with pre-set barrier 130, 200000 simulated paths and 252 time steps, the theoretical price of the European up-and-out put option is approximately 8.04.
+
+```{r}
+theoretical_price_1 <-
+  replicate(
+    20,
+    getUpandOutEuropeanPutPrice(252, 110, 105, 0.21, 0.05, 0.75, 130, 200000)
+  )
+
+tibble(theoretical_price_1) %>%
+  ggplot(aes(theoretical_price_1)) +
+  geom_histogram(fill = "pink", col = "black") + 
+  theme_minimal()
+```
+
+```{r}
+theoretical_price_2 <- 
+  replicate(
+    100,
+    getUpandOutEuropeanPutPrice(252, 110, 105, 0.21, 0.05, 0.75, 130, 200000)
+  )
+
+tibble(theoretical_price_2) %>%
+  ggplot(aes(theoretical_price_2)) +
+  geom_histogram(fill = "pink", col = "black") + 
+  theme_minimal()
+```
+
+```{r}
+theoretical_price_3 <- 
+  replicate(
+    200,
+    getUpandOutEuropeanPutPrice(252, 110, 105, 0.21, 0.05, 0.75, 130, 200000)
+  )
+
+tibble(theoretical_price_3) %>%
+  ggplot(aes(theoretical_price_3)) +
+  geom_histogram(fill = "pink", col = "black") + 
+  theme_minimal()
+```
+
+```{r}
+mean(theoretical_price_1)
+sd(theoretical_price_1)
+mean(theoretical_price_2)
+sd(theoretical_price_2)
+mean(theoretical_price_3)
+sd(theoretical_price_3)
+```
+
+Since Monte Carlo uses random numbers, each estimate is actually a random variabl, and thus repeating the experiment gives a distribution of estimates. The above plots show the distribution of different estimates, which are 20 independent MC estimates, 100 independent MC estimates and 200 independent MC estimates. When the number of replications increases, the histogram becomes smoother, the estimated mean stabilizes, and the estimated standard deviation converges. It proves that there is numerical stability but not due to the change in the price.
+
+From the standard deviation and the mean of the distribution, all the means are usually around 8, and the standard deviation remains close to 0.02, which indicates that there is accuracy and numerical stability.
+
+## Relation between Theoretical Price and Volatility
+
+```{r}
+# relation between the theoretical price of the option and volatility of the underlying instrument returns when barrier is 130
+getUpandOutEuropeanPutPriceWithVol <- function (vol) {
+  return(
+    getUpandOutEuropeanPutPrice(252, 110, 105, vol, 0.05, 0.75, 130, 200000))
+}
+
+# call function once
+getUpandOutEuropeanPutPriceWithVol(0.2)
+
+# sequences of argument values
+vol  <- seq(0.01, 1, by = 0.01)
+prices <- sapply(vol, getUpandOutEuropeanPutPriceWithVol)
+
+# visualization: options price vs. volatility
+tibble(vol, prices) %>%
+  ggplot(aes(vol, prices)) +
+  geom_point(col = "red") +
+  labs(
+    x     = "Volatility",
+    y     = "Option Price",
+    title = "Price of European Style Up-and-out Put Option v.s. Volatility",
+    caption = "Source: Own calculations with the optionPricer package") + 
+  theme_minimal()
+```
+
+When the volatility is 0.2, the option theoretical price is around 7 to 8. For an European up-and-out put, increasing volatility can increase the chance of finishing below strike so that increase the put value. Yet, at the same time, it can also increase the chance of hitting the upper barrier, so the possibility of knocking out and decreasing the value also increases. Since the barrier is set as 130 and the spot is 105, which the barrier is quite far above spot, so it is normal and expected that the prices rise as volatility rises. The barrier is sufficiently high that knock-out risk does not dominate in the considered volatility range above.
+
+```{r}
+# relation between the theoretical price of the option and volatility of the underlying instrument returns when barrier is 115
+getUpandOutEuropeanPutPriceWithVol <- function (vol) {
+  return(
+    getUpandOutEuropeanPutPrice(252, 110, 105, vol, 0.05, 0.75, 115, 200000))
+}
+
+# call function once
+getUpandOutEuropeanPutPriceWithVol(0.2)
+
+# sequences of argument values
+vol  <- seq(0.01, 1, by = 0.01)
+prices <- sapply(vol, getUpandOutEuropeanPutPriceWithVol)
+
+# visualization: options price vs. volatility
+tibble(vol, prices) %>%
+  ggplot(aes(vol, prices)) +
+  geom_point(col = "red") +
+  labs(
+    x     = "Volatility",
+    y     = "Option Price",
+    title = "Price of European Style Up-and-out Put Option v.s. Volatility",
+    caption = "Source: Own calculations with the optionPricer package") + 
+  theme_minimal()
+```
+
+When the barrier is lowered from 130 to 115, the option price becomes substantially smaller, which is around 6, because the knock-out event will much more likely happen. Also, the relationship between price and volatility is weaker and may become non-monotonic because higher volatility simultaneously increases the chance of ending in-the-money and the probability of barrier breach.
+
+## Relation between Theoretical Price and Time to Maturity
+
+```{r}
+# relation between the theoretical price of the option and time to maturity when barrier is 130
+getUpandOutEuropeanPutPriceWithExpiry <- function (expiry) {
+  return(
+    getUpandOutEuropeanPutPrice(252, 110, 105, 0.21, 0.05, expiry, 130, 200000)
+    )
+}
+
+# call the wrapping function
+getUpandOutEuropeanPutPriceWithExpiry(0.5)
+
+# arguments values of values of function
+expiry <- seq(0.01, 1, by = 0.01)
+expiry_prices <- sapply(expiry, getUpandOutEuropeanPutPriceWithExpiry)
+
+# visualization: options price vs. expiry
+tibble(expiry, expiry_prices) %>%
+  ggplot(aes(expiry, expiry_prices)) +
+  geom_point(col = "red") +
+  labs(
+    x     = "Time to Maturity",
+    y     = "Option Price",
+    title = "Price of European Style Up-and-out Put Option v.s. Time to Maturity",
+    caption = "Source: Own calculations with the optionPricer package") +
+  theme_minimal()
+```
+
+When the time to maturity is 0.5, the option theoretical price is about 7.5. When the barrier is 130, the price of the European up-and-out put option increases as the time to maturity becomes longer. A longer time gives the option more opportunity to become profitable. However, the increase slows down for longer maturities because there is also more time for the price to reach the barrier level and knock the option out. Therefore, the option price rises but at a decreasing rate.
+
+```{r}
+# relation between the theoretical price of the option and time to maturity when barrier is 115
+getUpandOutEuropeanPutPriceWithExpiry <- function (expiry) {
+  return(
+    getUpandOutEuropeanPutPrice(252, 110, 105, 0.21, 0.05, expiry, 115, 200000)
+    )
+}
+
+# call the wrapping function
+getUpandOutEuropeanPutPriceWithExpiry(0.5)
+
+# arguments values of values of function
+expiry <- seq(0.01, 1, by = 0.01)
+expiry_prices <- sapply(expiry, getUpandOutEuropeanPutPriceWithExpiry)
+
+# visualization: options price vs. expiry
+tibble(expiry, expiry_prices) %>%
+  ggplot(aes(expiry, expiry_prices)) +
+  geom_point(col = "red") +
+  labs(
+    x     = "Time to Maturity",
+    y     = "Option Price",
+    title = "Price of European Style Up-and-out Put Option v.s. Time to Maturity",
+    caption = "Source: Own calculations with the optionPricer package") +
+  theme_minimal()
+```
+
+When the barrier is lowered from 130 to 115, the option price is about 6.3. Also, from the plot, when the barrier is close to the strike price, increasing the time to maturity has two opposite effects. On the one hand, a longer time actually gives the option more opportunity to become profitable. On the other hand, it also increases the chance that the price reaches the barrier and the option is knocked out. For short and medium maturities, the first effect dominates and the option price increases. For long maturities, the knock-out risk becomes more important and the option price decreases.
+
+# Conclusion
+
+The results show that the option price generally increases with volatility and time to maturity, as higher uncertainty and longer time increase the chance of a profitable outcome. However, the presence of the barrier introduces an opposing effect which higher volatility and longer maturity also raise the probability that the option is knocked out. This trade-off becomes especially important when the barrier is close to the spot price. In such cases, the option price may increase only slightly with volatility and can even decrease for long maturities.
+
+Overall, the analysis above highlights that the value of a barrier option is determined by a balance between potential payoff and knock-out risk, and the Monte Carlo approach used in this project effectively captures this behaviour.
+
+# Declaration
+
+In accordance with the Honor Code, I certify that my answers here are my own work, and I did not make my solutions available to anyone else.
